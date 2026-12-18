@@ -1,17 +1,21 @@
 import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
-import { Dashboard } from './pages/Dashboard';
 import { TelemetryInitializer } from './components/TelemetryInitializer';
 
+// The map is the landing page, so its code starts downloading right away
+// (index.html also preloads it); every other screen loads on first visit.
+const fullMapPage = import('./pages/FullMapPage');
+const FullMapPage = lazy(async () => ({ default: (await fullMapPage).FullMapPage }));
+
+const Dashboard = lazy(async () => ({
+  default: (await import('./pages/Dashboard')).Dashboard,
+}));
 const RegionExplorer = lazy(async () => ({
   default: (await import('./pages/RegionExplorer')).RegionExplorer,
 }));
 const AnalysisView = lazy(async () => ({
   default: (await import('./pages/AnalysisView')).AnalysisView,
-}));
-const FullMapPage = lazy(async () => ({
-  default: (await import('./pages/FullMapPage')).FullMapPage,
 }));
 const MapPage = lazy(async () => ({
   default: (await import('./pages/MapPage')).MapPage,
@@ -33,7 +37,7 @@ function App() {
   return (
     <>
       <TelemetryInitializer />
-      <Suspense fallback={<div className="loading">Loading...</div>}>
+      <Suspense fallback={<div className="page-loading" role="status" aria-label="Loading" />}>
         <Routes>
           <Route path="/documentation" element={<ApiDocsPage />} />
           <Route path="/admin/*" element={<AdminPage />} />

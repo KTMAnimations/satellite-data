@@ -13,32 +13,38 @@ test.describe('Full Map', () => {
     await page.waitForSelector('.leaflet-container', { timeout: 15_000 });
     await expect(page.locator('.leaflet-container')).toBeVisible();
 
-    const metricSelect = page.locator('select.metric-select');
-    await expect(metricSelect).toBeVisible();
+    await expect(page.locator('select.metric-select')).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Layer' })).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Date' })).toBeVisible();
+  });
 
-    const overlayToggle = page.getByRole('button', { name: /overlay/i });
-    await expect(overlayToggle).toBeVisible();
+  test('timeline opens on the newest frame and steps back', async ({ page }) => {
+    await page.goto('/map');
+    const slider = page.getByRole('slider', { name: 'Date' });
+    await expect(slider).toBeVisible({ timeout: 15_000 });
 
-    const playBtn = page.locator('button.play-btn');
-    await expect(playBtn).toBeVisible();
+    // The newest frame is the last position on the track.
+    const max = await slider.getAttribute('max');
+    await expect(slider).toHaveValue(max ?? '');
+
+    const dateLabel = page.locator('.time-slider-date-text');
+    const before = ((await dateLabel.textContent()) ?? '').trim();
+    await page.getByRole('button', { name: 'Previous' }).click();
+    await expect(dateLabel).not.toHaveText(before);
   });
 
   test('timeline playback advances the selected date', async ({ page }) => {
     await page.goto('/map');
-    await page.waitForSelector('.time-slider svg', { timeout: 15_000 });
+    await expect(page.getByRole('slider', { name: 'Date' })).toBeVisible({ timeout: 15_000 });
 
-    // Disable overlay to avoid playback being blocked while tiles/templates are loading.
-    const overlayToggle = page.getByRole('button', { name: /overlay/i });
-    await overlayToggle.click();
+    // Hide the layer so playback is not waiting on tiles.
+    await page.locator('label.switch').click();
+    await expect(page.getByRole('checkbox', { name: 'Layer' })).not.toBeChecked();
 
-    const dateLabel = page.locator('.time-slider svg text').first();
-    await expect(dateLabel).toBeVisible();
-
+    const dateLabel = page.locator('.time-slider-date-text');
     const before = ((await dateLabel.textContent()) ?? '').trim();
-    await page.locator('button.play-btn').click();
-    await page.waitForTimeout(1500);
-    const after = ((await dateLabel.textContent()) ?? '').trim();
-
-    expect(after).not.toEqual(before);
+    await page.getByRole('button', { name: 'Play' }).click();
+    await expect(dateLabel).not.toHaveText(before, { timeout: 5_000 });
   });
 });

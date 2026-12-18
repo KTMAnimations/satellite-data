@@ -1,5 +1,4 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import {
   MapContainer as LeafletMapContainer,
   TileLayer,
@@ -12,7 +11,6 @@ import type { LatLngBounds, Map as LeafletMap } from 'leaflet';
 import { shallow } from 'zustand/shallow';
 import { useStore } from '../../store';
 import type { Granularity, MapState, Region, GeoJSONPolygon, MetricType, TileTemplateResponse } from '../../types';
-import api from '../../services/api';
 import { telemetry } from '../../services/telemetry';
 import { METRIC_DEFAULT_GRANULARITY } from '../../config/metrics';
 import {
@@ -26,6 +24,8 @@ import { formatApiError } from '../../utils/errors';
 import type { CompositeTileEvent } from './CompositeTileLayer';
 import type { FlowPoint } from './FlowLayer';
 import { AbortableTileLayer } from './AbortableTileLayer';
+import { useTileTemplate } from '../../hooks/useTileTemplate';
+import 'leaflet/dist/leaflet.css';
 import './MapContainer.css';
 
 const MAPTILER_KEY = (import.meta.env.VITE_MAPTILER_KEY ?? '').trim();
@@ -47,9 +47,7 @@ function withCacheBust(tileUrl: string, cacheBustKey?: string | number): string 
 const LazyFlowLayer = lazy(async () => ({
   default: (await import('./FlowLayer')).FlowLayer,
 }));
-const LazyEditControl = lazy(async () => ({
-  default: (await import('react-leaflet-draw')).EditControl,
-}));
+const LazyEditControl = lazy(() => import('./DrawControl'));
 
 interface MapContainerProps {
   regions?: Region[];
@@ -269,40 +267,17 @@ export function MapView({
       ? toDateBucket(tileDate, effectiveGranularity)
       : undefined;
 
+  // Fetch the tile template as soon as we know the metric + date. Templates for
+  // other dates of the same metric are derived locally, so changing the date
+  // costs no extra round trip before tiles start loading.
   const {
     data: tileTemplate,
     isLoading: tileTemplateIsLoading,
     isFetching: tileTemplateIsFetching,
     isError: tileTemplateIsError,
     error: tileTemplateError,
-  } = useQuery({
-    queryKey: ['tiles', 'template', selectedMetric, dateBucket, effectiveGranularity],
-    queryFn: ({ signal }) =>
-      api.getTileTemplate({
-        metric: selectedMetric!,
-        date_bucket: dateBucket!,
-        granularity: effectiveGranularity!,
-      }, { signal }),
-    // Prefetch the tile template as soon as we know the metric+date, so that when
-    // the overlay becomes visible it appears immediately.
-    enabled: Boolean(
-      metricLayerMounted &&
-        overlayEnabled &&
-        overlayAllowNetwork &&
-        selectedMetric &&
-        dateBucket &&
-        effectiveGranularity
-    ),
-    // Avoid a blank frame while switching dates by keeping the last successful template
-    // for the same metric/granularity until the next one is available.
-    placeholderData: (previousData) => {
-      if (!previousData) return previousData;
-      if (!selectedMetric || !effectiveGranularity) return undefined;
-      if (previousData.metric !== selectedMetric) return undefined;
-      if (previousData.granularity !== effectiveGranularity) return undefined;
-      return previousData;
-    },
-    staleTime: 1000 * 60 * 2, // refresh template metadata reasonably often
+  } = useTileTemplate(selectedMetric, dateBucket, effectiveGranularity, {
+    enabled: Boolean(metricLayerMounted && overlayEnabled && overlayAllowNetwork),
   });
 
   const tileTemplateWithCacheBust = useMemo(() => {
@@ -512,7 +487,7 @@ export function MapView({
             attribution={activeTileTemplate.attribution ?? undefined}
             updateWhenIdle={false}
             updateWhenZooming={false}
-            keepBuffer={0}
+            keepBuffer={1}
             eventHandlers={activeOverlayEventHandlers}
           />
         )}
@@ -602,11 +577,11 @@ export function MapView({
           metricLayerMounted &&
           metricLayerVisible &&
           (tileTemplateIsLoading || tileTemplateIsFetching || Boolean(pendingTileTemplate)) && (
-          <div className="map-overlay-hint">Loading overlay…</div>
+          <div className="map-overlay-hint">Loading layer…</div>
         )}
         {overlayEnabled && selectedMetric && metricLayerMounted && metricLayerVisible && tileTemplateIsError && (
           <div className="map-overlay-hint">
-            Overlay failed to load: {formatApiError(tileTemplateError)}
+            Couldn't load this layer: {formatApiError(tileTemplateError)}
           </div>
         )}
         {overlayEnabled &&
@@ -616,7 +591,7 @@ export function MapView({
           !tileTemplateIsLoading &&
           !tileTemplateIsError &&
           !tileTemplateWithCacheBust?.tile_url && (
-            <div className="map-overlay-hint">No overlay available for this metric/date.</div>
+            <div className="map-overlay-hint">No imagery for this layer and date.</div>
           )}
       </div>
     </div>

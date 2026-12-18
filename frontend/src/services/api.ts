@@ -14,6 +14,7 @@ import type {
   Granularity,
   MetricType,
   TileTemplateResponse,
+  DataCoverageResponse,
   TileCacheClearResponse,
   AdminIpDetailResponse,
   AdminIpListResponse,
@@ -154,6 +155,11 @@ class APIClient {
     opacity?: number;
   }, options?: RequestOptions): Promise<TileTemplateResponse> {
     const response = await this.client.get<TileTemplateResponse>('/tiles/template', { params, signal: options?.signal });
+    return response.data;
+  }
+
+  async getDataCoverage(options?: RequestOptions): Promise<DataCoverageResponse> {
+    const response = await this.client.get<DataCoverageResponse>('/tiles/coverage', { signal: options?.signal });
     return response.data;
   }
 

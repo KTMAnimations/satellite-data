@@ -134,6 +134,18 @@ export interface TileTemplateResponse {
   opacity: number;
 }
 
+export interface MetricCoverage {
+  /** True when the layer looks the same for every date. */
+  static: boolean;
+  /** Newest date with imagery per granularity (YYYY-MM-DD), or null if unknown. */
+  latest: Partial<Record<Granularity, string | null>>;
+}
+
+export interface DataCoverageResponse {
+  today: string;
+  metrics: Partial<Record<MetricType, MetricCoverage>>;
+}
+
 export interface TileCacheClearResponse {
   metric: MetricType;
   cache_enabled: boolean;

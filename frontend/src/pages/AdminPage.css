@@ -26,8 +26,6 @@
 .admin-kicker {
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--text-tertiary);
 }
 
@@ -117,8 +115,6 @@
 .admin-k {
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
   margin-right: 0.35rem;
 }
@@ -149,8 +145,6 @@
 .admin-table th {
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
   background: var(--surface-recessed);
   position: sticky;

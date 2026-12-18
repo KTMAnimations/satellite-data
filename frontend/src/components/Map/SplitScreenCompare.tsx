@@ -10,6 +10,7 @@ import { useTileTemplate } from '../../hooks/useTileTemplate';
 import { METRIC_DEFAULT_GRANULARITY } from '../../config/metrics';
 import { BASEMAP_ATTRIBUTION, BASEMAP_DARK_URL, MAX_MAP_ZOOM, MIN_MAP_ZOOM } from '../../config/map';
 import { AbortableTileLayer } from './AbortableTileLayer';
+import 'leaflet/dist/leaflet.css';
 import './SplitScreenCompare.css';
 
 function toDateBucket(dateStr: string, granularity: Granularity): string {

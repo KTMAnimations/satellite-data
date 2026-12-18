@@ -79,10 +79,8 @@
 }
 
 .control-section h4 {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--text-tertiary);
   margin: 0;
 }
@@ -113,7 +111,7 @@
 }
 
 .date-field label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
   margin: 0;
 }
@@ -145,8 +143,6 @@
 .result-metric .metric-label {
   font-size: 0.75rem;
   color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .result-values {
@@ -163,7 +159,7 @@
 }
 
 .value-item .label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
 }
 
@@ -204,10 +200,8 @@
 }
 
 .change-label {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .observation-counts {
@@ -274,7 +268,7 @@
 }
 
 .bar-label .mono {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-tertiary);
 }
 

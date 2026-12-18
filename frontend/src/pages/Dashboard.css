@@ -80,10 +80,8 @@
 
 .stat-label {
   font-family: var(--font-mono);
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--text-tertiary);
 }
 
@@ -141,10 +139,8 @@
 
 .featured-category {
   font-family: var(--font-mono);
-  font-size: 0.625rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--text-tertiary);
   background: var(--surface-recessed);
   padding: 0.25rem 0.5rem;
@@ -176,9 +172,7 @@
   background: var(--surface-recessed);
   padding: 0.25rem 0.5rem;
   border-radius: var(--radius-sm);
-  font-size: 0.625rem;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
@@ -274,7 +268,7 @@
 }
 
 .source-content p {
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   color: var(--text-secondary);
   margin-bottom: 0.5rem;
   line-height: 1.4;
@@ -287,10 +281,8 @@
   color: var(--accent-primary);
   padding: 0.125rem 0.375rem;
   border-radius: var(--radius-sm);
-  font-size: 0.5625rem;
-  text-transform: uppercase;
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: 0.05em;
 }
 
 .source-badge.badge-secondary {

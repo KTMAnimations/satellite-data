@@ -127,7 +127,7 @@ export function Layout() {
 
       <main className="main-content">
         <ErrorBoundary>
-          <Suspense fallback={<div className="loading">Loading...</div>}>
+          <Suspense fallback={<div className="page-loading" role="status" aria-label="Loading" />}>
             <Outlet />
           </Suspense>
         </ErrorBoundary>
