@@ -138,6 +138,18 @@ class TileTemplateResponse(BaseModel):
     opacity: float
 
 
+class MetricCoverage(BaseModel):
+    # True when the layer looks the same for every date (no timeline needed).
+    static: bool
+    # Newest date with imagery per granularity (YYYY-MM-DD), or null if unknown.
+    latest: dict[str, str | None]
+
+
+class DataCoverageResponse(BaseModel):
+    today: str
+    metrics: dict[str, MetricCoverage]
+
+
 class GEEStatusResponse(BaseModel):
     auth_mode: Literal["user", "service_account"]
     project_id_configured: bool

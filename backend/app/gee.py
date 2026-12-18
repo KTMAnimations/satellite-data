@@ -315,6 +315,38 @@ def _empty_masked_image(band_name: str):
     return zero.updateMask(ee.Image(0))
 
 
+def _has_any(collection):
+    """
+    True (server-side) when the collection has at least one image.
+
+    `collection.size()` counts every element, which for a planet-wide month of
+    Sentinel-2 or Dynamic World means scanning hundreds of thousands of images
+    and added a minute or more to the first tile of every new layer/date.
+    Looking at a single element answers the same question immediately.
+    """
+    return collection.limit(1).size().gt(0)
+
+
+def _modis_land_mask():
+    """
+    Land mask from MODIS land cover (MCD12Q1 LC_Type1).
+
+    The newest MCD12Q1 year is sometimes published empty (fully masked) before
+    it is back-filled. Taking only `.first()` of the newest year then masks out
+    the whole planet. Mosaic the last few years oldest -> newest instead, so the
+    most recent *valid* pixel wins.
+    """
+    import ee
+
+    recent = (
+        ee.ImageCollection("MODIS/061/MCD12Q1")
+        .select(["LC_Type1"])
+        .limit(4, "system:time_start", False)
+        .sort("system:time_start")
+    )
+    return recent.mosaic().neq(0)
+
+
 def _surface_water_static_fallback(band_name: str):
     """
     Build a global static fallback for surface water.
@@ -362,7 +394,7 @@ def _mean_of_daily_means(collection, start, end, band_name: str):
     # in the daily ImageCollection.
     template = ee.Image(
         ee.Algorithms.If(
-            collection.size().gt(0),
+            _has_any(collection),
             collection.first(),
             _empty_masked_image(band_name),
         )
@@ -373,7 +405,7 @@ def _mean_of_daily_means(collection, start, end, band_name: str):
         d0 = start.advance(day_offset, "day")
         d1 = d0.advance(1, "day")
         day_col = collection.filterDate(d0, d1)
-        day_img = ee.Image(ee.Algorithms.If(day_col.size().gt(0), day_col.mean().rename([band_name]), empty_day))
+        day_img = ee.Image(ee.Algorithms.If(_has_any(day_col), day_col.mean().rename([band_name]), empty_day))
         return day_img.set("system:time_start", d0.millis())
 
     daily = ee.ImageCollection.fromImages(day_offsets.map(per_day))
@@ -411,7 +443,7 @@ def build_metric_image(
             .filterDate(start, end)
             .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", 40))
         )
-        s2_has_images = s2.size().gt(0)
+        s2_has_images = _has_any(s2)
 
         def mask_s2_clouds(image):
             scl = image.select("SCL")
@@ -427,10 +459,9 @@ def build_metric_image(
             .filterBounds(geom)
             .filterDate(start.advance(-modis_buffer_days, "day"), end.advance(modis_buffer_days, "day"))
         )
-        modis_has_images = modis.size().gt(0)
+        modis_has_images = _has_any(modis)
 
-        land_cover = ee.ImageCollection("MODIS/061/MCD12Q1").sort("system:time_start", False).first()
-        land_mask = land_cover.select(["LC_Type1"]).neq(0)
+        land_mask = _modis_land_mask()
 
         modis_median = modis.median()
         modis_ndvi_raw = modis_median.select(["NDVI"]).multiply(0.0001).clamp(-1, 1).rename([band])
@@ -455,7 +486,7 @@ def build_metric_image(
                 .filterBounds(geom)
                 .filterDate(start, end)
             )
-            has_daily = daily_col.size().gt(0)
+            has_daily = _has_any(daily_col)
             image = daily_col.select(["DNB_BRDF_Corrected_NTL"]).median()
             qa = daily_col.select(["Mandatory_Quality_Flag"]).median()
             quality_mask = qa.lt(3)
@@ -471,7 +502,7 @@ def build_metric_image(
                 .select(["avg_rad"])
             )
             monthly = monthly_col.median().clamp(0, 200).rename([band])
-            monthly = ee.Image(ee.Algorithms.If(monthly_col.size().gt(0), monthly, _empty_masked_image(band)))
+            monthly = ee.Image(ee.Algorithms.If(_has_any(monthly_col), monthly, _empty_masked_image(band)))
 
             return ee.Image(ee.Algorithms.If(has_daily, image, monthly)).clip(geom)
 
@@ -482,7 +513,7 @@ def build_metric_image(
                 .filterDate(start, end)
                 .select(["avg_rad"])
             )
-            has_images = monthly_col.size().gt(0)
+            has_images = _has_any(monthly_col)
             image = monthly_col.median().rename([band])
             return ee.Image(ee.Algorithms.If(has_images, image, _empty_masked_image(band))).clip(geom)
 
@@ -496,7 +527,7 @@ def build_metric_image(
         target_month = start.format("YYYY_MM")
         monthly = ee.ImageCollection("JRC/GSW1_4/MonthlyHistory").filterBounds(geom).select(["water"])
         filtered = monthly.filter(ee.Filter.eq("system:index", target_month))
-        has_month = filtered.size().gt(0)
+        has_month = _has_any(filtered)
 
         monthly_img = ee.Image(
             ee.Algorithms.If(
@@ -519,7 +550,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["water"])
         )
-        dw_has = dw.size().gt(0)
+        dw_has = _has_any(dw)
         dw_img = ee.Image(ee.Algorithms.If(dw_has, dw.median().rename([band]), _empty_masked_image(band)))
 
         static_fallback = _surface_water_static_fallback(band)
@@ -534,7 +565,7 @@ def build_metric_image(
             .filterBounds(geom)
             .select(["tropospheric_NO2_column_number_density"], [band])
         )
-        has_images = s5p.filterDate(start, end).size().gt(0)
+        has_images = _has_any(s5p.filterDate(start, end))
         image = _mean_of_daily_means(s5p, start, end, band)
         return ee.Image(ee.Algorithms.If(has_images, image, _empty_masked_image(band))).clip(geom)
 
@@ -545,7 +576,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["temperature_2m"])
         )
-        has_images = collection.size().gt(0)
+        has_images = _has_any(collection)
         image = collection.mean().subtract(273.15).rename([band])
         return ee.Image(ee.Algorithms.If(has_images, image, _empty_masked_image(band))).clip(geom)
 
@@ -559,7 +590,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["precipitation"])
         )
-        chirps_has_images = chirps.size().gt(0)
+        chirps_has_images = _has_any(chirps)
         chirps_img = chirps.sum().rename([band])
 
         era5 = (
@@ -568,7 +599,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["total_precipitation_sum"])
         )
-        era5_has_images = era5.size().gt(0)
+        era5_has_images = _has_any(era5)
         # ERA5-Land precip is in meters; convert to mm.
         era5_img = era5.sum().multiply(1000).rename([band])
 
@@ -605,7 +636,7 @@ def build_metric_image(
             .select(["absorbing_aerosol_index"], [band])
         )
 
-        has_images = s5p.filterDate(start, end).size().gt(0)
+        has_images = _has_any(s5p.filterDate(start, end))
         image = _mean_of_daily_means(s5p, start, end, band)
 
         base = ee.Image(ee.Algorithms.If(has_images, image, _empty_masked_image(band)))
@@ -618,7 +649,7 @@ def build_metric_image(
         fill_days = 7
         fill_start = start.advance(-fill_days, "day")
         fill_end = end.advance(fill_days, "day")
-        has_fill = s5p.filterDate(fill_start, fill_end).size().gt(0)
+        has_fill = _has_any(s5p.filterDate(fill_start, fill_end))
         fill = _mean_of_daily_means(s5p, fill_start, fill_end, band)
 
         fill = ee.Image(ee.Algorithms.If(has_fill, fill, _empty_masked_image(band)))
@@ -649,7 +680,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["total_aerosol_optical_depth_at_550nm_surface"], ["aod"])
         )
-        cams_has_images = cams.size().gt(0)
+        cams_has_images = _has_any(cams)
         cams_aod = _mean_of_daily_means(cams, start, end, "aod")
         # Scale AOD (typically ~0..1+) into the aerosol-index visualization range
         # so low-AOD regions remain near-white instead of strongly tinting the map.
@@ -675,7 +706,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["crops"])
         )
-        dw_has = dw.size().gt(0)
+        dw_has = _has_any(dw)
         dw_crops = dw.median().unmask(0).rename(["crops"])
         dw_crops = ee.Image(ee.Algorithms.If(dw_has, dw_crops, cropland_mask.rename(["crops"])))
 
@@ -690,7 +721,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["ET"])
         )
-        has_images = collection.size().gt(0)
+        has_images = _has_any(collection)
         image = collection.mean().multiply(0.1).rename([band])
         return ee.Image(ee.Algorithms.If(has_images, image, _empty_masked_image(band))).clip(geom)
 
@@ -703,7 +734,7 @@ def build_metric_image(
             .filterDate(start, end)
             .select(["sm_surface"], [band])
         )
-        has_images = collection.size().gt(0)
+        has_images = _has_any(collection)
         native_proj = ee.Image(ee.Algorithms.If(has_images, collection.first(), _empty_masked_image(band))).projection()
         image = _mean_of_daily_means(collection, start, end, band).setDefaultProjection(native_proj).resample("bilinear")
         return ee.Image(ee.Algorithms.If(has_images, image, _empty_masked_image(band))).clip(geom)
@@ -731,7 +762,7 @@ def build_metric_image(
 
     if metric == "snow_cover":
         collection = ee.ImageCollection("MODIS/061/MOD10A1").filterBounds(geom).filterDate(start, end)
-        has_images = collection.size().gt(0)
+        has_images = _has_any(collection)
         image = collection.select(["NDSI_Snow_Cover"]).mean().rename([band])
         return ee.Image(ee.Algorithms.If(has_images, image, _empty_masked_image(band))).clip(geom)
 
@@ -770,7 +801,7 @@ def build_metric_image(
         )
 
         gedi_rh98 = ee.ImageCollection("LARSE/GEDI/GRIDDEDVEG_002/V1/1KM").filter(ee.Filter.eq("system:index", idx))
-        has_gedi = gedi_rh98.size().gt(0)
+        has_gedi = _has_any(gedi_rh98)
         gedi = ee.Image(
             ee.Algorithms.If(
                 has_gedi,
@@ -803,20 +834,11 @@ def build_metric_image_for_tiles(metric: MetricId, start, end, geom, *, z: int |
     """
     import ee
 
-    def _modis_land_cover_for_year():
-        all_years = ee.ImageCollection("MODIS/061/MCD12Q1")
-        latest = ee.Image(all_years.sort("system:time_start", False).first())
-        latest_year = ee.Number.parse(latest.date().format("YYYY"))
-        year = ee.Number.parse(start.format("YYYY")).min(latest_year).max(2001)
-        year_start = ee.Date.fromYMD(year, 1, 1)
-        year_end = year_start.advance(1, "year")
-        by_year = all_years.filterDate(year_start, year_end)
-        return ee.Image(ee.Algorithms.If(by_year.size().gt(0), by_year.first(), latest))
-
-    if z is not None and z <= 6:
-        # Low-zoom NDVI: use MODIS-only composite (global, coarse) instead of
-        # Sentinel-2 + cloud masking. This keeps z<=6 renders responsive and
-        # avoids global S2 graph explosions for world-scale tiles.
+    if _uses_low_zoom_proxy(metric, z):
+        # Low-zoom NDVI: use MODIS-only composite (global, 250 m) instead of
+        # Sentinel-2 + cloud masking. A month of Sentinel-2 over a regional tile
+        # is hundreds of scenes and blows through the request timeout, so S2 is
+        # only used once the map is zoomed in past MODIS resolution.
         if metric == "ndvi":
             band = metric
             modis_buffer_days = 16
@@ -825,10 +847,9 @@ def build_metric_image_for_tiles(metric: MetricId, start, end, geom, *, z: int |
                 .filterBounds(geom)
                 .filterDate(start.advance(-modis_buffer_days, "day"), end.advance(modis_buffer_days, "day"))
             )
-            modis_has_images = modis.size().gt(0)
+            modis_has_images = _has_any(modis)
 
-            land_cover = ee.ImageCollection("MODIS/061/MCD12Q1").sort("system:time_start", False).first()
-            land_mask = land_cover.select(["LC_Type1"]).neq(0)
+            land_mask = _modis_land_mask()
 
             modis_median = modis.median()
             modis_ndvi_raw = modis_median.select(["NDVI"]).multiply(0.0001).clamp(-1, 1).rename([band])
@@ -843,7 +864,7 @@ def build_metric_image_for_tiles(metric: MetricId, start, end, geom, *, z: int |
             target_month = start.format("YYYY_MM")
             monthly = ee.ImageCollection("JRC/GSW1_4/MonthlyHistory").filterBounds(geom).select(["water"])
             filtered = monthly.filter(ee.Filter.eq("system:index", target_month))
-            has_month = filtered.size().gt(0)
+            has_month = _has_any(filtered)
 
             monthly_img = ee.Image(
                 ee.Algorithms.If(
@@ -858,6 +879,13 @@ def build_metric_image_for_tiles(metric: MetricId, start, end, geom, *, z: int |
 
             static_fallback = _surface_water_static_fallback(metric)
             return monthly_water.unmask(static_fallback).clip(geom)
+
+        # Low-zoom cropland: a monthly Dynamic World median over a continental
+        # tile never finishes in time. Show the WorldCover cropland extent
+        # instead; Dynamic World adds month-to-month detail once zoomed in.
+        if metric == "cropland":
+            worldcover = ee.ImageCollection("ESA/WorldCover/v200").first().select(["Map"])
+            return worldcover.eq(40).toFloat().rename([metric]).clip(geom)
 
     return build_metric_image(metric, start, end, geom)
 
@@ -1073,15 +1101,29 @@ class _BoundedTTLCache(dict):
 
 _tile_template_cache: _BoundedTTLCache = _BoundedTTLCache()
 _tile_fetcher_cache: _BoundedTTLCache = _BoundedTTLCache()
-_tile_cache_version = 31
+_tile_cache_version = 32
 
 
 def _tile_visualization_range(metric_def: MetricDefinition) -> tuple[float, float]:
     return metric_def.tile_viz_range or metric_def.value_range
 
 
+# Highest zoom (inclusive) at which a metric renders from a cheaper proxy
+# product instead of its full-resolution source.
+_LOW_ZOOM_PROXY_MAX_ZOOM: dict[str, int] = {
+    "ndvi": 9,
+    "surface_water": 6,
+    "cropland": 9,
+}
+
+
+def _uses_low_zoom_proxy(metric: MetricId, z: int | None) -> bool:
+    max_zoom = _LOW_ZOOM_PROXY_MAX_ZOOM.get(metric)
+    return z is not None and max_zoom is not None and z <= max_zoom
+
+
 def _tile_render_variant(metric: MetricId, *, z: int | None) -> str:
-    if z is not None and z <= 6 and metric in {"ndvi", "surface_water"}:
+    if _uses_low_zoom_proxy(metric, z):
         return f"{metric}_low_zoom_proxy"
     return "default"
 
@@ -1174,4 +1216,94 @@ def get_tile_template(metric: MetricId, date_bucket: str, granularity: Granulari
     }
 
     _tile_template_cache[cache_key] = (now, payload)
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Data coverage: how recent is each layer?
+# ---------------------------------------------------------------------------
+
+# Layers whose picture does not change with the selected date (or changes at
+# most once a year), so a month-by-month timeline is meaningless for them.
+# Cropland and surface water are driven by Sentinel-2 / Dynamic World, which
+# arrive within days, so they are neither static nor clamped (latest = null).
+STATIC_METRICS: frozenset[str] = frozenset(
+    {"impervious", "canopy_height", "forest_loss_year", "travel_time_to_cities"}
+)
+
+# (dataset id, days to look back when searching for the newest image).
+# Keep look-backs tight for huge collections so the metadata query stays fast.
+_COVERAGE_SOURCES: dict[str, dict[str, tuple[str, int]]] = {
+    "ndvi": {"default": ("MODIS/061/MOD13Q1", 400)},
+    "nightlights": {
+        "daily": ("NASA/VIIRS/002/VNP46A2", 400),
+        "default": ("NOAA/VIIRS/DNB/MONTHLY_V1/VCMSLCFG", 800),
+    },
+    "no2": {"default": ("COPERNICUS/S5P/OFFL/L3_NO2", 120)},
+    "temperature": {"default": ("ECMWF/ERA5_LAND/DAILY_AGGR", 400)},
+    "precipitation": {"default": ("ECMWF/ERA5_LAND/DAILY_AGGR", 400)},
+    "aerosol": {"default": ("COPERNICUS/S5P/OFFL/L3_AER_AI", 120)},
+    "evapotranspiration": {"default": ("MODIS/061/MOD16A2GF", 1500)},
+    "soil_moisture": {"default": ("NASA/SMAP/SPL4SMGP/008", 120)},
+    "snow_cover": {"default": ("MODIS/061/MOD10A1", 400)},
+}
+
+_COVERAGE_TTL_SECONDS = 6 * 60 * 60
+_COVERAGE_ERROR_TTL_SECONDS = 5 * 60
+_coverage_cache: tuple[float, float, dict[str, Any]] | None = None
+
+
+def _fetch_latest_image_dates(today: date) -> dict[str, str | None]:
+    """One Earth Engine round trip: newest image date for every coverage source."""
+    initialize_ee()
+    import ee
+
+    end = ee.Date((today + timedelta(days=2)).isoformat())
+    sources = sorted({src for per_metric in _COVERAGE_SOURCES.values() for src in per_metric.values()})
+    query: dict[str, Any] = {}
+    for dataset, lookback_days in sources:
+        start = ee.Date((today - timedelta(days=lookback_days)).isoformat())
+        newest = ee.ImageCollection(dataset).filterDate(start, end).aggregate_max("system:time_start")
+        query[dataset] = ee.Algorithms.If(newest, ee.Date(newest).format("YYYY-MM-dd"), None)
+
+    return ee.Dictionary(query).getInfo()
+
+
+def get_data_coverage() -> dict[str, Any]:
+    """
+    Report, per metric and granularity, the newest date that has imagery.
+
+    The map timeline uses this to stop at the last real frame instead of
+    running on into months the satellites have not delivered yet.
+    """
+    global _coverage_cache
+
+    now = time.time()
+    if _coverage_cache and now - _coverage_cache[0] < _coverage_cache[1]:
+        return _coverage_cache[2]
+
+    today = date.today()
+    ttl = _COVERAGE_TTL_SECONDS
+    try:
+        latest_by_dataset = _fetch_latest_image_dates(today)
+    except Exception:
+        # Earth Engine unavailable: report nothing as known and retry soon.
+        latest_by_dataset = {}
+        ttl = _COVERAGE_ERROR_TTL_SECONDS
+
+    metrics: dict[str, Any] = {}
+    for metric_id, metric_def in METRICS.items():
+        is_static = metric_id in STATIC_METRICS
+        latest: dict[str, str | None] = {}
+        sources = _COVERAGE_SOURCES.get(metric_id)
+        for granularity in sorted(metric_def.supported_granularities):
+            value: str | None = None
+            if sources and not is_static:
+                dataset, _ = sources.get(granularity, sources["default"])
+                value = latest_by_dataset.get(dataset)
+            latest[granularity] = value
+        metrics[metric_id] = {"static": is_static, "latest": latest}
+
+    payload = {"today": today.isoformat(), "metrics": metrics}
+    _coverage_cache = (now, ttl, payload)
     return payload

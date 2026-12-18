@@ -5,15 +5,15 @@ import hashlib
 import os
 import threading
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
 
-from app.gee import METRICS, get_tile_fetcher, get_tile_template
+from app.gee import METRICS, bucket_end, get_data_coverage, get_tile_fetcher, get_tile_template
 from app.gee_concurrency import get_gee_semaphore
-from app.schemas import MetricId, TileTemplateResponse
+from app.schemas import DataCoverageResponse, MetricId, TileTemplateResponse
 from app.settings import get_settings
 
 
@@ -234,6 +234,33 @@ async def _acquire_gee_slot_or_499(request: Request) -> None:
             continue
 
 
+# Imagery for a period that ended a while ago no longer changes, so browsers
+# can keep those tiles for a long time. Recent periods are still being filled
+# in by the data providers and are revalidated hourly.
+_SETTLED_AFTER_DAYS = 60
+_CACHE_RECENT = "public, max-age=3600"
+_CACHE_SETTLED = "public, max-age=604800, stale-while-revalidate=86400"
+
+
+def _tile_cache_control(granularity: str, date_bucket: str) -> str:
+    try:
+        start = date.fromisoformat(f"{date_bucket}-01" if granularity == "monthly" else date_bucket)
+        end = bucket_end(start, granularity)  # type: ignore[arg-type]
+    except ValueError:
+        return _CACHE_RECENT
+    if end + timedelta(days=_SETTLED_AFTER_DAYS) < date.today():
+        return _CACHE_SETTLED
+    return _CACHE_RECENT
+
+
+@router.get("/coverage", response_model=DataCoverageResponse)
+async def data_coverage(response: Response) -> DataCoverageResponse:
+    """Newest date with imagery for each metric, so timelines can stop at real data."""
+    payload = await asyncio.to_thread(get_data_coverage)
+    response.headers["Cache-Control"] = "public, max-age=900"
+    return DataCoverageResponse(**payload)
+
+
 @router.get("/template", response_model=TileTemplateResponse)
 async def tile_template(
     metric: MetricId = Query(...),
@@ -301,7 +328,7 @@ async def tile_png(
             return Response(
                 content=cached,
                 media_type="image/png",
-                headers={"Cache-Control": "public, max-age=3600"},
+                headers={"Cache-Control": _tile_cache_control(granularity, date_bucket)},
             )
 
     try:
@@ -340,7 +367,7 @@ async def tile_png(
         content=png_bytes,
         media_type="image/png",
         background=background_tasks,
-        headers={"Cache-Control": "public, max-age=3600"},
+        headers={"Cache-Control": _tile_cache_control(granularity, date_bucket)},
     )
 
 
