@@ -378,6 +378,11 @@ code, pre, kbd {
    FORM CONTROLS
    ═══════════════════════════════════════════════════════════════════════════ */
 
+/* Buttons do not inherit the page font on their own. */
+:where(button) {
+  font-family: inherit;
+}
+
 input, select, textarea {
   font-family: var(--font-body);
   font-size: 0.8125rem;

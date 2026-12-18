@@ -242,6 +242,11 @@ _CACHE_RECENT = "public, max-age=3600"
 _CACHE_SETTLED = "public, max-age=604800, stale-while-revalidate=86400"
 
 
+def _tile_media_type(data: bytes) -> str:
+    """Earth Engine answers a fully opaque tile with a JPEG, whatever was asked for."""
+    return "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/png"
+
+
 def _tile_cache_control(granularity: str, date_bucket: str) -> str:
     try:
         start = date.fromisoformat(f"{date_bucket}-01" if granularity == "monthly" else date_bucket)
@@ -327,7 +332,7 @@ async def tile_png(
         if cached is not None:
             return Response(
                 content=cached,
-                media_type="image/png",
+                media_type=_tile_media_type(cached),
                 headers={"Cache-Control": _tile_cache_control(granularity, date_bucket)},
             )
 
@@ -365,7 +370,7 @@ async def tile_png(
 
     return Response(
         content=png_bytes,
-        media_type="image/png",
+        media_type=_tile_media_type(png_bytes),
         background=background_tasks,
         headers={"Cache-Control": _tile_cache_control(granularity, date_bucket)},
     )
